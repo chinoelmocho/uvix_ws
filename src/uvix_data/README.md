@@ -16,6 +16,285 @@ Todo lo de este documento se comprobó el 2026-11-19 en ROS 2 Humble (Ubuntu
 22.04, WSL2), `/usr/bin/python3` sin entorno virtual, Cyclone DDS y solo datos
 ficticios.
 
+## 0. Mensajes que usa `uvix_data`
+
+Son **7 interfaces** en total: 3 mensajes, 3 servicios y 1 acción. Todas están
+en `uvix_interfaces`.
+
+| # | Interfaz | Tipo | Para qué sirve | Quién envía | Quién recibe |
+|---|---|---|---|---|---|
+| 1 | `KeyValue` | msg | Una preferencia (clave y valor) | — (va dentro de `Person`) | — |
+| 2 | `Person` | msg | Datos consultables de una persona | — (va dentro de `GetPerson`) | — |
+| 3 | `IdentityVerification` | msg | Quién hizo una petición y con qué seguridad | Componente de identificación | — (va dentro de `GetRequestIdentity`) |
+| 4 | `GetRequestIdentity` | srv | Preguntar quién hizo una petición | `uvix_data_node` | Componente de identificación |
+| 5 | `GetPerson` | srv | Leer el registro de una persona | Cualquier módulo | `uvix_data_node` |
+| 6 | `CheckPermission` | srv | Decidir si quien hizo una petición puede pedir una operación | `mission_manager` / `uvix_enroll_face_sim` | `uvix_data_node` |
+| 7 | `EnrollFace` | action | Registrar el rostro de una persona | Operador (ADMIN) | `uvix_enroll_face_sim` |
+
+Los mensajes 1, 2 y 3 no se publican solos por ningún topic: viajan **dentro**
+de las respuestas de los servicios.
+
+### 0.1 Mapa general
+
+```mermaid
+flowchart LR
+    MM["mission_manager"]
+    OP["Operador ADMIN"]
+    MOD["Otros módulos"]
+    ID["Componente de identificación<br/>(M1: identidad_ficticia.py)"]
+    UD["uvix_data_node"]
+    EF["uvix_enroll_face_sim"]
+    DB[("Base de datos<br/>Person · Preference · Capability<br/>RolePermission · FaceTemplate")]
+
+    MOD -->|"GetPerson"| UD
+    MM -->|"CheckPermission"| UD
+    UD -->|"GetRequestIdentity"| ID
+    OP -->|"EnrollFace"| EF
+    EF -->|"CheckPermission"| UD
+    UD --- DB
+    EF --- DB
+```
+
+### 0.2 Cómo se anidan los mensajes
+
+```mermaid
+flowchart TD
+    GP["GetPerson.srv<br/>(respuesta)"] --> P["Person.msg"]
+    P --> KV["KeyValue.msg [ ]<br/>preferencias"]
+    GRI["GetRequestIdentity.srv<br/>(respuesta)"] --> IV["IdentityVerification.msg"]
+    CP["CheckPermission.srv<br/>(respuesta)"] -.->|"usa las constantes ROLE_"| P
+    CP -.->|"usa las constantes IDENTITY_"| IV
+```
+
+### 0.3 `KeyValue.msg`
+
+Una preferencia de interacción. No concede permisos.
+
+| Campo | Tipo | Contenido |
+|---|---|---|
+| `key` | string | Nombre de la preferencia |
+| `value` | string | Valor de la preferencia |
+
+### 0.4 `Person.msg`
+
+Lo que se puede saber de una persona. No lleva imágenes, plantillas faciales
+ni verificaciones.
+
+| Campo | Tipo | Contenido |
+|---|---|---|
+| `person_id` | string | Identificador estable |
+| `display_name` | string | Nombre o alias |
+| `role` | uint8 | `ROLE_UNKNOWN=0`, `ROLE_PATIENT=1`, `ROLE_STAFF=2`, `ROLE_ADMIN=3` |
+| `active` | bool | `false`: conserva el registro pero no autoriza nada |
+| `preferences` | `KeyValue[]` | Preferencias permitidas |
+
+### 0.5 `IdentityVerification.msg`
+
+El resultado de comprobar **quién** hizo una petición. Solo lo emite el
+componente de identificación. No incluye el rol: el rol se lee en la base.
+
+| Campo | Tipo | Contenido |
+|---|---|---|
+| `header` | `std_msgs/Header` | Momento de la verificación |
+| `request_id` | string | Petición a la que corresponde |
+| `person_id` | string | Persona identificada (vacío si es desconocida) |
+| `identity_status` | uint8 | `IDENTITY_UNKNOWN=0`, `IDENTITY_CANDIDATE=1` (no basta para autorizar), `IDENTITY_VERIFIED=2` |
+| `method` | uint8 | `NONE=0`, `FACE=1`, `VOICE=2`, `FACE_AND_VOICE=3`, `BADGE=4` |
+| `confidence` | float32 | De 0.0 a 1.0 |
+| `track_id` | string | Seguimiento visual usado |
+| `verifier` | string | Nodo que hizo la verificación |
+| `valid_until` | `builtin_interfaces/Time` | Pasado este momento ya no sirve para autorizar |
+
+```mermaid
+flowchart LR
+    CAM["Cámara / micrófono"] --> D["Detectar"]
+    D --> R["Reconocer<br/>(compara con FaceTemplate)"]
+    R -->|"person_id + confidence"| REG["Regla de decisión"]
+    REG -->|"mayor o igual al umbral"| V["IDENTITY_VERIFIED"]
+    REG -->|"menor al umbral"| C["IDENTITY_CANDIDATE"]
+    REG -->|"sin coincidencia"| U["IDENTITY_UNKNOWN"]
+    V --> MSG["IdentityVerification"]
+    C --> MSG
+    U --> MSG
+```
+
+### 0.6 `GetRequestIdentity.srv` (`/uvix/get_request_identity`)
+
+`uvix_data_node` pregunta al componente de identificación quién hizo una
+petición.
+
+| | Campo | Tipo | Contenido |
+|---|---|---|---|
+| **Envía** | `request_id` | string | Petición a consultar |
+| **Recibe** | `found` | bool | `false` si no hay verificación o ya caducó |
+| | `identity` | `IdentityVerification` | La verificación |
+
+```mermaid
+sequenceDiagram
+    participant UD as uvix_data_node
+    participant ID as Componente de identificación
+    UD->>ID: request_id
+    alt hay verificación
+        ID-->>UD: found=true, identity
+    else no hay
+        ID-->>UD: found=false
+    else no responde
+        Note over UD: se trata como "no se pudo consultar"
+    end
+```
+
+### 0.7 `GetPerson.srv` (`/uvix/get_person`)
+
+Leer el registro de una persona.
+
+| | Campo | Tipo | Contenido |
+|---|---|---|---|
+| **Envía** | `person_id` | string | Persona a consultar |
+| **Recibe** | `status` | uint8 | `STATUS_OK=0`, `STATUS_NOT_FOUND=1`, `STATUS_UNAVAILABLE=2` |
+| | `found` | bool | `true` solo con `STATUS_OK` |
+| | `person` | `Person` | Datos; `role=ROLE_UNKNOWN` si no se encontró |
+
+```mermaid
+sequenceDiagram
+    participant M as Módulo cliente
+    participant UD as uvix_data_node
+    participant DB as Base de datos
+    M->>UD: person_id
+    UD->>DB: buscar Person y preferencias permitidas
+    alt existe
+        DB-->>UD: registro
+        UD-->>M: STATUS_OK, person
+    else no existe
+        DB-->>UD: nada
+        UD-->>M: STATUS_NOT_FOUND
+    else la base falla
+        DB-->>UD: error
+        UD-->>M: STATUS_UNAVAILABLE (nunca se asume un rol)
+    end
+```
+
+### 0.8 `CheckPermission.srv` (`/uvix/check_permission`)
+
+Decidir si quien hizo una petición puede pedir una operación. **El cliente no
+envía su identidad ni su rol**: el servicio los obtiene él mismo.
+
+| | Campo | Tipo | Contenido |
+|---|---|---|---|
+| **Envía** | `request_id` | string | Petición a evaluar |
+| | `operation` | string | Código de la operación (`Capability.code`) |
+| **Recibe** | `allowed` | bool | Decisión |
+| | `code` | uint16 | 0–9 permitido · 10–19 denegado · 20–29 sin decisión |
+| | `operation` | string | Operación evaluada |
+| | `evaluated_person_id` | string | Solicitante evaluado |
+| | `evaluated_role` | uint8 | Constantes `ROLE_` de `Person` |
+| | `identity_status` | uint8 | Constantes `IDENTITY_` de `IdentityVerification` |
+| | `message` | string | Motivo |
+
+| `code` | Nombre | `allowed` |
+|---|---|---|
+| 0 | `CODE_ALLOWED` | true |
+| 1 | `CODE_ALLOWED_HELP` (pedir ayuda siempre se acepta) | true |
+| 10 | `CODE_NOT_AUTHORIZED` | false |
+| 11 | `CODE_UNKNOWN_OPERATION` | false |
+| 12 | `CODE_IDENTITY_NOT_VERIFIED` | false |
+| 13 | `CODE_IDENTITY_EXPIRED` | false |
+| 14 | `CODE_PERSON_NOT_FOUND` | false |
+| 15 | `CODE_PERSON_INACTIVE` | false |
+| 16 | `CODE_INVALID_REQUEST` | false |
+| 20 | `CODE_IDENTITY_UNAVAILABLE` | false |
+| 21 | `CODE_STORAGE_UNAVAILABLE` | false |
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant UD as uvix_data_node
+    participant ID as Componente de identificación
+    participant DB as Base de datos
+    C->>UD: request_id, operation
+    UD->>DB: ¿operation está en Capability?
+    UD->>ID: GetRequestIdentity(request_id)
+    ID-->>UD: IdentityVerification
+    UD->>DB: Person (role, active) y RolePermission
+    UD-->>C: allowed, code, evaluated_person_id, evaluated_role, identity_status, message
+```
+
+Orden en que se revisa (la primera comprobación que falla decide el `code`):
+
+```mermaid
+flowchart TD
+    S(["request_id, operation"]) --> H{"¿operation es<br/>attend_help_request?"}
+    H -->|"sí"| HA(["allowed: code 0 o 1<br/>(nunca se deniega)"])
+    H -->|"no"| V{"¿campos vacíos?"}
+    V -->|"sí"| C16(["16 INVALID_REQUEST"])
+    V -->|"no"| O{"¿operación registrada?"}
+    O -->|"no"| C11(["11 UNKNOWN_OPERATION"])
+    O -->|"sí"| I{"¿responde la identificación?"}
+    I -->|"no"| C20(["20 IDENTITY_UNAVAILABLE"])
+    I -->|"sí"| VE{"¿VERIFIED?"}
+    VE -->|"no"| C12(["12 IDENTITY_NOT_VERIFIED"])
+    VE -->|"sí"| T{"¿vigente?"}
+    T -->|"no"| C13(["13 IDENTITY_EXPIRED"])
+    T -->|"sí"| P{"¿está en la base?"}
+    P -->|"no"| C14(["14 PERSON_NOT_FOUND"])
+    P -->|"sí"| A{"¿activa?"}
+    A -->|"no"| C15(["15 PERSON_INACTIVE"])
+    A -->|"sí"| R{"¿ADMIN o rol con concesión?"}
+    R -->|"no"| C10(["10 NOT_AUTHORIZED"])
+    R -->|"sí"| C0(["0 ALLOWED"])
+```
+
+Si la base falla en cualquier paso, la respuesta es `21 STORAGE_UNAVAILABLE`.
+
+### 0.9 `EnrollFace.action` (`/uvix/enroll_face`)
+
+Registrar el rostro de una persona ya registrada. Es una **acción** porque la
+captura tarda y puede cancelarse. Ningún campo lleva imágenes ni vectores
+biométricos.
+
+| | Campo | Tipo | Contenido |
+|---|---|---|---|
+| **Envía (goal)** | `person_id` | string | Persona registrada y activa |
+| | `request_id` | string | Petición del operador; se autoriza con `CheckPermission("enroll_face")` |
+| | `consent_ref` | string | Referencia al consentimiento; obligatorio |
+| | `samples_required` | uint16 | 0 = valor por defecto |
+| **Recibe durante (feedback)** | `stage` | uint8 | `AUTHORIZING=0`, `WAITING_FACE=1`, `CAPTURING=2`, `SAVING=3` |
+| | `samples_accepted` | uint16 | Muestras buenas hasta ahora |
+| | `samples_required` | uint16 | Muestras necesarias |
+| | `last_quality` | float32 | Calidad de la última muestra (0.0–1.0) |
+| | `instruction` | string | Indicación para la persona |
+| **Recibe al final (result)** | `result_code` | uint8 | Ver la tabla siguiente |
+| | `enrolled` | bool | `true` solo con `RESULT_ENROLLED` |
+| | `template_id` | string | Vacío salvo con `RESULT_ENROLLED` |
+| | `model_version` | string | Versión del modelo de rostros |
+| | `samples_accepted` | uint16 | Muestras aceptadas |
+| | `detail` | string | Motivo |
+
+| `result_code` | Nombre | ¿Crea plantilla? |
+|---|---|---|
+| 0 | `RESULT_ENROLLED` | **sí** |
+| 1 | `RESULT_LOW_QUALITY` | no |
+| 2 | `RESULT_CANCELED` | no |
+| 3 | `RESULT_INCOMPLETE` | no |
+| 4 | `RESULT_PERSON_NOT_FOUND` | no |
+| 5 | `RESULT_PERSON_INACTIVE` | no |
+| 6 | `RESULT_NO_CONSENT` | no |
+| 7 | `RESULT_NOT_AUTHORIZED` | no |
+| 8 | `RESULT_UNAVAILABLE` | no |
+
+```mermaid
+stateDiagram-v2
+    [*] --> AUTHORIZING: goal
+    AUTHORIZING --> [*]: NO_CONSENT, NOT_FOUND, INACTIVE, NOT_AUTHORIZED o UNAVAILABLE
+    AUTHORIZING --> WAITING_FACE: CheckPermission permitido
+    WAITING_FACE --> CAPTURING: rostro detectado
+    CAPTURING --> CAPTURING: muestra (feedback)
+    CAPTURING --> [*]: LOW_QUALITY o INCOMPLETE
+    CAPTURING --> SAVING: muestras suficientes
+    SAVING --> [*]: ENROLLED (crea FaceTemplate)
+    WAITING_FACE --> [*]: CANCELED
+    CAPTURING --> [*]: CANCELED
+```
+
 ## 1. Esquema de relaciones
 
 ```
