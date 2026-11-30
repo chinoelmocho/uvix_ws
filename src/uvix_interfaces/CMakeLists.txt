@@ -28,7 +28,17 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SystemStatus.msg"
   "msg/PowerStatus.msg"
   "msg/IdentityVerification.msg"
-  # M1-03 visual observation contracts
+  # Servicios
+  "srv/RegisterMission.srv"
+  "srv/CancelMission.srv"
+  "srv/AckAlert.srv"
+  "srv/GetPerson.srv"
+  "srv/GetRequestIdentity.srv"
+  "srv/CheckPermission.srv"
+  # Acciones
+  "action/ExecuteMission.action"
+  "action/SpeakText.action"
+  "action/EnrollFace.action"
   "msg/ImageBox.msg"
   "msg/PersonObservation.msg"
   "msg/PeopleObservations.msg"
@@ -38,15 +48,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/FaceMatch.msg"
   "msg/FaceMatchArray.msg"
   "msg/GestureEvent.msg"
-  # Servicios
-  "srv/RegisterMission.srv"
-  "srv/CancelMission.srv"
-  "srv/AckAlert.srv"
-  "srv/GetPerson.srv"
-  "srv/GetRequestIdentity.srv"
-  # Acciones
-  "action/ExecuteMission.action"
-  "action/SpeakText.action"
   DEPENDENCIES std_msgs builtin_interfaces sensor_msgs action_msgs geometry_msgs
 )
 
