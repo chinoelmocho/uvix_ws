@@ -42,6 +42,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ImageBox.msg"
   "msg/PersonObservation.msg"
   "msg/PeopleObservations.msg"
+  "msg/RgbPersonObservation.msg"
+  "msg/RgbPersonObservations.msg"
   "msg/BodyKeypoint.msg"
   "msg/BodyPose.msg"
   "msg/BodyPoseArray.msg"

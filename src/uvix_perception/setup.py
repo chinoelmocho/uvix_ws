@@ -18,10 +18,11 @@ setup(
     zip_safe=True,
     maintainer='UVIX team',
     maintainer_email='guncayre@gmail.com',
-    description='Synthetic visual observations for M1-03.',
+    description='Visual observation fixtures and RGB perception for UVIX.',
     license='Apache-2.0',
     tests_require=['pytest'],
     entry_points={'console_scripts': [
         'synthetic_perception_provider = uvix_perception.synthetic_provider:main',
+        'rgb_identity = uvix_perception.rgb_node:main',
     ]},
 )
