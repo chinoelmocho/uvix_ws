@@ -12,6 +12,7 @@ find_package(std_msgs REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(action_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   # Mensajes
@@ -38,7 +39,18 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "action/ExecuteMission.action"
   "action/SpeakText.action"
   "action/EnrollFace.action"
-  DEPENDENCIES std_msgs builtin_interfaces sensor_msgs action_msgs
+  "msg/ImageBox.msg"
+  "msg/PersonObservation.msg"
+  "msg/PeopleObservations.msg"
+  "msg/RgbPersonObservation.msg"
+  "msg/RgbPersonObservations.msg"
+  "msg/BodyKeypoint.msg"
+  "msg/BodyPose.msg"
+  "msg/BodyPoseArray.msg"
+  "msg/FaceMatch.msg"
+  "msg/FaceMatchArray.msg"
+  "msg/GestureEvent.msg"
+  DEPENDENCIES std_msgs builtin_interfaces sensor_msgs action_msgs geometry_msgs
 )
 
 ament_export_dependencies(rosidl_default_runtime)
