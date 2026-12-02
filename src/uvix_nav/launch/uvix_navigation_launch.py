@@ -78,8 +78,10 @@ def generate_launch_description():
         'autostart', default_value='true',
         description='Automatically startup the nav2 stack')
 
+    # True por defecto: los 8 nodos de nav2 en un solo proceso (un participante
+    # DDS, librerías compartidas) ahorra RAM en la Jetson. False = un proceso por nodo.
     declare_use_composition_cmd = DeclareLaunchArgument(
-        'use_composition', default_value='False',
+        'use_composition', default_value='True',
         description='Use composed bringup if True')
 
     declare_container_name_cmd = DeclareLaunchArgument(
@@ -179,6 +181,19 @@ def generate_launch_description():
         ]
     )
 
+    # Contenedor donde se cargan los nodos compuestos (antes no se creaba y
+    # use_composition:=True se quedaba esperando un contenedor inexistente).
+    nav2_container = Node(
+        condition=IfCondition(use_composition),
+        name=container_name,
+        namespace=namespace,
+        package='rclcpp_components',
+        executable='component_container_isolated',
+        parameters=[configured_params, {'autostart': autostart}],
+        arguments=['--ros-args', '--log-level', log_level],
+        remappings=remappings,
+        output='screen')
+
     load_composable_nodes = LoadComposableNodes(
         condition=IfCondition(use_composition),
         target_container=container_name_full,
@@ -253,6 +268,7 @@ def generate_launch_description():
     ld.add_action(declare_log_level_cmd)
     # Add the actions to launch all of the navigation nodes
     ld.add_action(load_nodes)
+    ld.add_action(nav2_container)
     ld.add_action(load_composable_nodes)
 
     return ld

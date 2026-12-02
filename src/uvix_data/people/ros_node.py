@@ -42,7 +42,8 @@ def comprobar_base(logger):
 
 
 def main():
-    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "uvix_data_project.settings")
+    # Settings mínimos (sin admin ni web, DEBUG apagado): menos RAM en el robot.
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "uvix_data_project.settings_ros")
     django.setup()
 
     from people.permisos import ProveedorRos, evaluar

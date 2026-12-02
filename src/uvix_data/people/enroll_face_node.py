@@ -24,7 +24,8 @@ from rclpy.node import Node
 
 
 def main():
-    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "uvix_data_project.settings")
+    # Settings mínimos (sin admin ni web, DEBUG apagado): menos RAM en el robot.
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "uvix_data_project.settings_ros")
     django.setup()
     from people.enrolamiento import EnrolamientoSimulado
     from people.ros_node import comprobar_base

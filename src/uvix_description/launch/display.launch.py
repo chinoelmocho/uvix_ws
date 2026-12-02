@@ -3,8 +3,11 @@ import os
 from ament_index_python.packages import get_package_share_directory
 
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import (
     Command,
+    LaunchConfiguration,
     PathJoinSubstitution,
 )
 
@@ -35,6 +38,14 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+
+        # RViz consume cientos de MB: en la Jetson va apagado y se abre en el PC
+        # por red. use_rviz:=true para verlo en la misma máquina.
+        DeclareLaunchArgument(
+            "use_rviz",
+            default_value="false",
+            description="Abrir RViz en esta máquina",
+        ),
 
         Node(
             package="robot_state_publisher",
@@ -69,6 +80,7 @@ def generate_launch_description():
             output="screen",
         ),
         Node(
+            condition=IfCondition(LaunchConfiguration("use_rviz")),
             package="rviz2",
             executable="rviz2",
             arguments=["-f", "odom"],

@@ -34,9 +34,11 @@ slam_toolbox:
 
     use_scan_matching: true
     use_scan_barycenter: true
-    minimum_travel_distance: 0.3
-    minimum_travel_heading: 0.15
-    scan_buffer_size: 25
+    # Valores por defecto de slam_toolbox: menos nodos en el grafo y buffer
+    # más corto = menos RAM al mapear.
+    minimum_travel_distance: 0.5
+    minimum_travel_heading: 0.5
+    scan_buffer_size: 10
     scan_buffer_maximum_scan_distance: 8.0
     link_match_minimum_response_fine: 0.1
     link_scan_maximum_distance: 1.5
