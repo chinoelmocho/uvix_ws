@@ -26,6 +26,14 @@ def launch_setup(context):
     mode = LaunchConfiguration('mode').perform(context).strip().lower()
     map_file = resolve_map(LaunchConfiguration('map').perform(context).strip())
     start_pose = LaunchConfiguration('start_pose').perform(context).strip()
+    sim_txt = LaunchConfiguration('use_sim_time').perform(context).strip().lower()
+
+    if sim_txt not in ('true', 'false'):
+        return [LogInfo(msg=f"[slam_launch] ERROR: use_sim_time:={sim_txt} no válido "
+                            "(usa true o false)")]
+    # true  = simulación (reloj de Gazebo en /clock)
+    # false = robot real (reloj del sistema). Los topics son los mismos.
+    use_sim_time = sim_txt == 'true'
 
     if mode not in ('mapping', 'localization'):
         return [LogInfo(msg=f"[slam_launch] ERROR: mode:={mode} no válido "
@@ -35,7 +43,7 @@ def launch_setup(context):
     if map_file and not os.path.isfile(map_file + '.posegraph'):
         return [LogInfo(msg=f'[slam_launch] ERROR: no existe {map_file}.posegraph')]
 
-    overrides = {'use_sim_time': True, 'mode': mode}
+    overrides = {'use_sim_time': use_sim_time, 'mode': mode}
     if map_file:
         overrides['map_file_name'] = map_file
         if start_pose:
@@ -49,7 +57,7 @@ def launch_setup(context):
         executable='slam_prereq_checker',
         name='slam_prereq_checker',
         output='screen',
-        parameters=[{'use_sim_time': True,
+        parameters=[{'use_sim_time': use_sim_time,
                      'timeout': LaunchConfiguration('prereq_timeout')}],
     )
 
@@ -62,14 +70,16 @@ def launch_setup(context):
         parameters=[LaunchConfiguration('slam_params'), overrides],
     )
 
-    desc = f'{mode}, ' + (f'mapa {map_file}' if map_file else 'mapa nuevo')
+    desc = (f'{mode}, ' + (f'mapa {map_file}' if map_file else 'mapa nuevo')
+            + (', tiempo simulado' if use_sim_time else ', tiempo real'))
 
     def on_checker_exit(event, context):
         if event.returncode == 0:
             return [LogInfo(msg=f'[slam_launch] Sensores + EKF listos → slam_toolbox ({desc})'),
                     slam_toolbox]
+        origen = 'sim_launch.py' if use_sim_time else 'el bringup del robot'
         return [LogInfo(msg='[slam_launch] ERROR: sensores/EKF no listos. '
-                            '¿Está corriendo sim_launch.py? Revisa la tabla del checker.')]
+                            f'¿Está corriendo {origen}? Revisa la tabla del checker.')]
 
     start_slam = RegisterEventHandler(OnProcessExit(
         target_action=prereq_checker,
@@ -81,12 +91,17 @@ def launch_setup(context):
 
 def generate_launch_description():
 
-    pkg_share = get_package_share_directory('uvix_sim')
+    # Antes apuntaba a uvix_sim/config/slam_params.yaml, que no existe.
+    pkg_share = get_package_share_directory('uvix_slam')
     default_slam_params = os.path.join(pkg_share, 'config', 'slam_params.yaml')
 
     declare_slam_params = DeclareLaunchArgument(
         'slam_params', default_value=default_slam_params,
         description='Parámetros de slam_toolbox',
+    )
+    declare_use_sim_time = DeclareLaunchArgument(
+        'use_sim_time', default_value='true',
+        description='true = simulación (reloj de Gazebo), false = robot real (reloj del sistema)',
     )
     declare_mode = DeclareLaunchArgument(
         'mode', default_value='mapping',
@@ -108,6 +123,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         declare_slam_params,
+        declare_use_sim_time,
         declare_mode,
         declare_map,
         declare_start_pose,
