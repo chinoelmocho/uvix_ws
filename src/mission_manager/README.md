@@ -6,6 +6,135 @@ la acepta, devuelve el `mission_id`. **Solo registra:** una respuesta aceptada
 no significa que la misión se haya ejecutado. La ejecución, la cola de prioridades
 y la persistencia van en hitos posteriores.
 
+## Arquitectura
+
+### Dónde está en el sistema (grafo de nodos ROS 2)
+
+Óvalos = nodos, rectángulos = topics, hexágonos = servicios. Las flechas van en
+el sentido de la petición o del mensaje.
+
+```mermaid
+flowchart LR
+    %% Clientes que piden registrar misiones
+    INT([command_interpreter<br/>órdenes de voz/texto, M1-06])
+    PER([uvix_perception<br/>caída detectada])
+    SYS([power_manager / horario<br/>misiones internas])
+
+    REG{{"/uvix/register_mission<br/>RegisterMission"}}
+    MM([mission_manager])
+
+    CHK{{"/uvix/check_permission<br/>CheckPermission"}}
+    DATA([uvix_data_node<br/>personas y roles, SQLite])
+    IDQ{{"/uvix/get_request_identity<br/>GetRequestIdentity"}}
+    IDN([identity_manager<br/>o identidad_ficticia.py])
+
+    EVT["/uvix/command_events<br/>CommandEvent"]
+    OUT([bitácora, interfaz,<br/>gestor de órdenes])
+
+    INT -- MissionSpec ORIGIN_STAFF/PATIENT --> REG
+    PER -- MissionSpec ORIGIN_DETECTION --> REG
+    SYS -- MissionSpec ORIGIN_SYSTEM/SCHEDULE --> REG
+    REG --> MM
+    MM -- request_id + mission_type --> CHK
+    CHK --> DATA
+    DATA -- request_id --> IDQ
+    IDQ --> IDN
+    MM -- REGISTERED / REJECTED --> EVT
+    EVT --> OUT
+```
+
+El `mission_manager` es la **única puerta de entrada** de misiones: nadie más
+asigna `mission_id` ni prioridad. No sabe nada de rostros ni de la base de
+datos: le pregunta a `uvix_data` "¿quien hizo `request_id` puede pedir esta
+operación?", y `uvix_data` a su vez obtiene la identidad del componente de
+identificación. Así la identidad nunca viaja en la petición y no se puede
+falsificar declarándola.
+
+Para ver el grafo real con todo arrancado:
+
+```bash
+rqt_graph                          # nodos y topics (no dibuja servicios)
+ros2 node info /mission_manager    # servicios que ofrece y que usa
+```
+
+### Recorrido de una orden (secuencia)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Cliente (interpreter)
+    participant M as mission_manager
+    participant D as uvix_data_node
+    participant I as identidad
+    participant E as /uvix/command_events
+
+    C->>M: RegisterMission(MissionSpec, request_id=R1, requested_by=juan)
+    M->>M: validate_spec() y ¿R1 ya usado?
+    alt forma inválida o R1 repetido
+        M-->>C: accepted=false, code 1/2/3/6, causa
+    else forma válida
+        M->>D: CheckPermission(R1, "dispense_vitamins")
+        D->>I: GetRequestIdentity(R1)
+        I-->>D: person_id=juan, VERIFIED
+        D-->>M: allowed, evaluated_person_id=juan
+        M->>M: ¿evaluated_person_id == requested_by?
+        M-->>C: accepted=true, code 0, mission_id=mis-…
+    end
+    M->>E: CommandEvent REGISTERED / REJECTED
+```
+
+Si `uvix_data` no está o no responde en `permission_timeout_s`, el paso 4 se
+corta y la respuesta es `code=8`: **nunca se asume permiso**. Las misiones
+`attend_help_request` y las de origen interno (`DETECTION`, `SCHEDULE`,
+`SYSTEM`) saltan directamente a la respuesta, sin consultar permisos.
+
+### Por dentro del nodo
+
+```mermaid
+flowchart TB
+    subgraph lib[mission_validator · librería sin rclcpp, probada con gtest]
+        V[validate_spec<br/>forma y catálogo]
+        P[evaluate_permission<br/>CheckPermission → código]
+        PR[assign_priority]
+        ID[make_id<br/>mis-/evt- + UUID v4]
+        R[RequestIdRegistry<br/>FIFO de request_id usados]
+    end
+    subgraph node[MissionManagerNode · rclcpp]
+        S[on_register<br/>callback del servicio]
+        PEN[(pending_<br/>solicitudes esperando permiso)]
+        T[temporizador 100 ms<br/>vence timeouts]
+        F[finish<br/>responde + publica evento]
+    end
+    S --> V
+    S --> R
+    S -- consulta asíncrona --> PEN
+    PEN -- llega respuesta --> P
+    T -- vence plazo --> F
+    P --> F
+    S -- sin consulta --> F
+    F --> ID
+    F --> PR
+    F --> R
+```
+
+- **Dos capas.** Todas las reglas (qué es válido, cómo se traduce un código de
+  permisos, la prioridad) están en `mission_validator`, que no depende de
+  ROS en ejecución: se prueban con `test/test_mission_validator.cpp` sin
+  arrancar nada. El nodo solo hace la parte de ROS: recibir, preguntar,
+  esperar y responder.
+- **Respuesta diferida.** El servicio no contesta dentro del callback cuando
+  tiene que preguntar permisos: guarda la solicitud en `pending_`, lanza
+  `CheckPermission` de forma asíncrona y responde después con
+  `send_response`. Así un solo hilo atiende muchas solicitudes a la vez sin
+  bloquearse.
+- **Timeouts.** Un único temporizador revisa `pending_` cada 100 ms; lo que
+  pasa de `permission_timeout_s` se rechaza con `code=8`. El temporizador se
+  apaga cuando no hay nada pendiente.
+- **Un solo punto de salida.** `finish()` es el único sitio que responde:
+  asigna `mission_id` si se acepta, marca el `request_id` como usado y
+  publica el `CommandEvent`. Por eso toda decisión, aceptada o rechazada,
+  queda en la bitácora.
+
 ## Interfaces
 
 | Tipo | Nombre | Tipo ROS | Notas |
@@ -52,6 +181,20 @@ Orden de las comprobaciones (las locales primero porque son baratas):
 **Pedir ayuda (`attend_help_request`) nunca se deniega**: se acepta al instante,
 sin esperar a `check_permission` ni aplicar las comprobaciones de forma, aunque
 no haya identidad ni `uvix_data` en marcha.
+
+## Limitaciones conocidas (fuera de M1-07)
+
+- **Pedir ayuda no se deduplica.** Como `attend_help_request` nunca se
+  deniega, tampoco se rechaza por `request_id` repetido: 10 llamadas con el
+  mismo `request_id` crean 10 misiones. Unificarlas es trabajo de la cola de
+  prioridades / deduplicación robusta (hito posterior).
+- **Los `request_id` usados viven solo en memoria.** Se recuerdan los últimos
+  `dedup_capacity` (512) y se pierden al reiniciar el nodo; tras un reinicio un
+  `request_id` viejo podría aceptarse otra vez. La persistencia de misiones va
+  en un hito posterior.
+- **El cliente detecta solo la falta del gestor.** Si el `mission_manager` no
+  está, es el cliente quien debe notarlo con su propio timeout
+  (`wait_for_service`); ver "Cliente sin gestor" más abajo.
 
 ## Parámetros (`config/mission_manager.yaml`)
 
