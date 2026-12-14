@@ -1,0 +1,4 @@
+# Origen interno (power_manager): no consulta permisos -> CODE_OK.
+mission:
+  mission_type: go_charge
+  origin: 5

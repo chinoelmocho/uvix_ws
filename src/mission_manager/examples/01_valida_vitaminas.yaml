@@ -1,0 +1,12 @@
+# Válida (si uvix_data verifica a prueba_staff_juan para req-m107-001): CODE_OK + mission_id mis-...
+# Repetir la misma llamada después de aceptada -> CODE_DUPLICATE_REQUEST (6).
+mission:
+  mission_type: dispense_vitamins
+  description: vitaminas para María y Ana
+  origin: 1
+  request_id: req-m107-001
+  requested_by: prueba_staff_juan
+  target_person_ids: [prueba_paciente_maria, prueba_paciente_ana]
+  parameters:
+    - {key: item, value: vitamina C}
+    - {key: dose, value: '1'}

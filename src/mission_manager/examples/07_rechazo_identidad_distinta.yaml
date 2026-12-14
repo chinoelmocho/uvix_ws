@@ -1,0 +1,10 @@
+# Rechazo: requested_by declara a prueba_admin_01 pero la identidad verificada
+# de req-m107-007 es prueba_staff_juan -> CODE_IDENTITY_MISMATCH (10).
+mission:
+  mission_type: deliver_item
+  origin: 1
+  request_id: req-m107-007
+  requested_by: prueba_admin_01
+  target_person_ids: [prueba_paciente_maria]
+  parameters:
+    - {key: item, value: manta}

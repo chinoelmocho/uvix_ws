@@ -1,0 +1,6 @@
+# Pedir ayuda nunca se deniega: aceptada al instante aunque no haya identidad
+# ni uvix_data en marcha -> CODE_OK + mission_id.
+mission:
+  mission_type: attend_help_request
+  origin: 2
+  request_id: req-m107-005

@@ -1,0 +1,9 @@
+# Rechazo: la identidad de req-m107-008 es solo CANDIDATE -> CODE_IDENTITY_NOT_VERIFIED (5).
+mission:
+  mission_type: deliver_item
+  origin: 1
+  request_id: req-m107-008
+  requested_by: prueba_staff_juan
+  target_person_ids: [prueba_paciente_maria]
+  parameters:
+    - {key: item, value: manta}

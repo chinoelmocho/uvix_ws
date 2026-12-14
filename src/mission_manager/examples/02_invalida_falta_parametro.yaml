@@ -1,0 +1,9 @@
+# Inválida: dispense_vitamins sin 'dose' -> CODE_MISSING_PARAMETER (3), sin mission_id.
+mission:
+  mission_type: dispense_vitamins
+  origin: 1
+  request_id: req-m107-002
+  requested_by: prueba_staff_juan
+  target_person_ids: [prueba_paciente_maria]
+  parameters:
+    - {key: item, value: vitamina C}

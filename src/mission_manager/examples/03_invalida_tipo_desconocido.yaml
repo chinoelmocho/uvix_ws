@@ -1,0 +1,6 @@
+# Inválida: tipo fuera del catálogo -> CODE_UNKNOWN_MISSION_TYPE (2).
+mission:
+  mission_type: volar
+  origin: 1
+  request_id: req-m107-003
+  requested_by: prueba_staff_juan

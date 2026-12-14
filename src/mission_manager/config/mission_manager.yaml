@@ -1,0 +1,13 @@
+mission_manager:
+  ros__parameters:
+    register_service: /uvix/register_mission
+    check_permission_service: /uvix/check_permission
+    command_events_topic: /uvix/command_events
+    # CheckPermission puede tardar hasta 3.0 s (consulta la identidad, 2.0 s).
+    permission_timeout_s: 3.0
+    # request_id recordados para CODE_DUPLICATE_REQUEST (memoria acotada, unos 100 B cada uno).
+    dedup_capacity: 512
+    # Solicitudes esperando a check_permission; por encima se responde CODE_BUSY.
+    max_pending: 16
+    # true SOLO en pruebas sin uvix_data; acepta ordenes de personas sin consultar permisos.
+    skip_permission_check: false

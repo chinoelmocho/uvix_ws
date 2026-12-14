@@ -1,0 +1,9 @@
+# Inválida: reminder_round es siempre para un grupo -> CODE_INVALID_SPEC (1).
+mission:
+  mission_type: reminder_round
+  origin: 1
+  request_id: req-m107-004
+  requested_by: prueba_staff_juan
+  target_person_ids: [prueba_paciente_maria]
+  parameters:
+    - {key: message, value: hora de la merienda}
