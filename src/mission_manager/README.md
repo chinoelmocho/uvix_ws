@@ -184,17 +184,13 @@ no haya identidad ni `uvix_data` en marcha.
 
 ## Limitaciones conocidas (fuera de M1-07)
 
-- **Pedir ayuda no se deduplica.** Como `attend_help_request` nunca se
-  deniega, tampoco se rechaza por `request_id` repetido: 10 llamadas con el
-  mismo `request_id` crean 10 misiones. Unificarlas es trabajo de la cola de
-  prioridades / deduplicación robusta (hito posterior).
-- **Los `request_id` usados viven solo en memoria.** Se recuerdan los últimos
-  `dedup_capacity` (512) y se pierden al reiniciar el nodo; tras un reinicio un
-  `request_id` viejo podría aceptarse otra vez. La persistencia de misiones va
-  en un hito posterior.
-- **El cliente detecta solo la falta del gestor.** Si el `mission_manager` no
-  está, es el cliente quien debe notarlo con su propio timeout
-  (`wait_for_service`); ver "Cliente sin gestor" más abajo.
+- **Pedir ayuda no se deduplica:** llamadas repetidas crean misiones distintas.
+- **Los `request_id` usados viven solo en memoria** y se pierden al reiniciar.
+- **No hay cola:** `max_pending` solo limita las consultas de permisos en trámite.
+- **Si falta el gestor, lo detecta el cliente** con su propio `wait_for_service`.
+
+Qué falta, por qué y en qué issue del plan resolverlo:
+[`docs/m1_07_ideas_complementarias.md`](../../docs/m1_07_ideas_complementarias.md).
 
 ## Parámetros (`config/mission_manager.yaml`)
 
